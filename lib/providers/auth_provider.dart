@@ -129,7 +129,6 @@ class AuthProvider with ChangeNotifier {
 
     try {
       final result = await _authService.changePassword(
-        userId: _currentUser!.id!,
         currentPassword: currentPassword,
         newPassword: newPassword,
       );

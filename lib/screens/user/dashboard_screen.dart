@@ -8,6 +8,7 @@ import '../welcome/welcome_screen.dart';
 import 'add_expense_screen.dart';
 import 'expense_list_screen.dart';
 import 'charts_screen.dart';
+import 'profile_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -172,10 +173,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   icon: Icons.person_outline,
                   color: AppColors.categoryHome,
                   onTap: () {
-                    // TODO: Navegar a perfil
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Función próximamente'),
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const ProfileScreen(),
                       ),
                     );
                   },

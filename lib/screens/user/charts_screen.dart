@@ -214,7 +214,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
         final color = Color(
           int.parse((category['color'] as String).replaceFirst('#', '0xFF')),
         );
-        final count = category['count'] as int;
+        final count = (category['count'] as int?) ?? 0;
 
         return Container(
           margin: const EdgeInsets.only(bottom: 12),

@@ -1,48 +1,30 @@
-import '../core/database/database_helper.dart';
+import 'api_service.dart';
 
 class AdminStatsService {
-  final DatabaseHelper _dbHelper = DatabaseHelper.instance;
+  final ApiService _api = ApiService();
 
   // Obtener estadísticas globales del sistema
   Future<Map<String, dynamic>> getSystemStats() async {
     try {
-      final db = await _dbHelper.database;
+      final response = await _api.get('/admin/stats');
 
-      // Total de usuarios
-      final totalUsers = await db.rawQuery('SELECT COUNT(*) as count FROM users');
+      if (response['success'] == true && response['stats'] != null) {
+        final stats = response['stats'];
 
-      // Usuarios activos
-      final activeUsers = await db.rawQuery(
-        'SELECT COUNT(*) as count FROM users WHERE is_active = 1',
-      );
-
-      // Total de gastos
-      final totalExpenses = await db.rawQuery('SELECT COUNT(*) as count FROM expenses');
-
-      // Suma total de gastos
-      final totalAmount = await db.rawQuery('SELECT COALESCE(SUM(amount), 0) as total FROM expenses');
-
-      // Total de categorías
-      final totalCategories = await db.rawQuery('SELECT COUNT(*) as count FROM categories WHERE is_active = 1');
-
-      // Promedio de gastos por usuario
-      final avgPerUser = await db.rawQuery('''
-        SELECT AVG(user_total) as average
-        FROM (
-          SELECT user_id, SUM(amount) as user_total
-          FROM expenses
-          GROUP BY user_id
-        )
-      ''');
+        return {
+          'success': true,
+          'totalUsers': stats['total_users'] ?? 0,
+          'activeUsers': stats['total_users'] ?? 0, // La API no diferencia activos/inactivos
+          'totalExpenses': stats['total_expenses'] ?? 0,
+          'totalAmount': double.parse(stats['total_amount'].toString()),
+          'totalCategories': 0, // No disponible en la API actual
+          'avgPerUser': double.parse(stats['avg_per_user'].toString()),
+        };
+      }
 
       return {
-        'success': true,
-        'totalUsers': totalUsers.first['count'] ?? 0,
-        'activeUsers': activeUsers.first['count'] ?? 0,
-        'totalExpenses': totalExpenses.first['count'] ?? 0,
-        'totalAmount': (totalAmount.first['total'] as num?)?.toDouble() ?? 0.0,
-        'totalCategories': totalCategories.first['count'] ?? 0,
-        'avgPerUser': (avgPerUser.first['average'] as num?)?.toDouble() ?? 0.0,
+        'success': false,
+        'message': 'Error al obtener estadísticas',
       };
     } catch (e) {
       return {
@@ -55,25 +37,24 @@ class AdminStatsService {
   // Obtener categorías más usadas en el sistema
   Future<List<Map<String, dynamic>>> getMostUsedCategories({int limit = 10}) async {
     try {
-      final db = await _dbHelper.database;
+      final response = await _api.get('/admin/top-categories');
 
-      final results = await db.rawQuery('''
-        SELECT
-          c.id,
-          c.name,
-          c.icon,
-          c.color,
-          COUNT(e.id) as usage_count,
-          COALESCE(SUM(e.amount), 0) as total_amount
-        FROM categories c
-        LEFT JOIN expenses e ON c.id = e.category_id
-        WHERE c.is_active = 1
-        GROUP BY c.id
-        ORDER BY usage_count DESC, total_amount DESC
-        LIMIT ?
-      ''', [limit]);
+      if (response['success'] == true && response['categories'] != null) {
+        final categories = response['categories'] as List;
 
-      return results;
+        return categories.map((cat) {
+          return {
+            'id': cat['id'],
+            'name': cat['name'],
+            'icon': cat['icon'],
+            'color': cat['color'],
+            'usage_count': cat['expenses_count'] ?? 0,
+            'total_amount': 0.0, // No disponible en la API actual
+          };
+        }).take(limit).toList();
+      }
+
+      return [];
     } catch (e) {
       return [];
     }
@@ -82,26 +63,24 @@ class AdminStatsService {
   // Obtener usuarios con más gastos
   Future<List<Map<String, dynamic>>> getTopSpenders({int limit = 10}) async {
     try {
-      final db = await _dbHelper.database;
+      final response = await _api.get('/admin/top-spenders');
 
-      final results = await db.rawQuery('''
-        SELECT
-          u.id,
-          u.username,
-          u.full_name,
-          u.email,
-          COUNT(e.id) as expense_count,
-          COALESCE(SUM(e.amount), 0) as total_amount
-        FROM users u
-        LEFT JOIN expenses e ON u.id = e.user_id
-        WHERE u.is_active = 1
-        GROUP BY u.id
-        HAVING expense_count > 0
-        ORDER BY total_amount DESC
-        LIMIT ?
-      ''', [limit]);
+      if (response['success'] == true && response['users'] != null) {
+        final users = response['users'] as List;
 
-      return results;
+        return users.map((user) {
+          return {
+            'id': user['id'],
+            'username': user['username'],
+            'full_name': user['full_name'],
+            'email': user['email'],
+            'expense_count': 0, // No disponible en la API actual
+            'total_amount': double.parse((user['expenses_sum_amount'] ?? 0).toString()),
+          };
+        }).take(limit).toList();
+      }
+
+      return [];
     } catch (e) {
       return [];
     }
@@ -110,35 +89,27 @@ class AdminStatsService {
   // Obtener tendencia de gastos por mes (últimos 6 meses)
   Future<List<Map<String, dynamic>>> getExpenseTrend({int months = 6}) async {
     try {
-      final db = await _dbHelper.database;
-      final now = DateTime.now();
-      final results = <Map<String, dynamic>>[];
+      final response = await _api.get('/admin/expense-trend?months=$months');
 
-      for (int i = months - 1; i >= 0; i--) {
-        final targetDate = DateTime(now.year, now.month - i, 1);
-        final startDate = targetDate.toIso8601String().split('T')[0];
-        final endDate = DateTime(targetDate.year, targetDate.month + 1, 0)
-            .toIso8601String()
-            .split('T')[0];
+      if (response['success'] == true && response['trend'] != null) {
+        final trend = response['trend'] as List;
 
-        final monthData = await db.rawQuery('''
-          SELECT
-            COUNT(*) as expense_count,
-            COALESCE(SUM(amount), 0) as total_amount
-          FROM expenses
-          WHERE date >= ? AND date <= ?
-        ''', [startDate, endDate]);
+        return trend.map((item) {
+          final month = item['month'] as int;
+          final year = item['year'] as int;
+          final total = double.parse(item['total'].toString());
 
-        results.add({
-          'month': targetDate.month,
-          'year': targetDate.year,
-          'monthName': _getMonthName(targetDate.month),
-          'expenseCount': monthData.first['expense_count'] ?? 0,
-          'totalAmount': (monthData.first['total_amount'] as num?)?.toDouble() ?? 0.0,
-        });
+          return {
+            'month': month,
+            'year': year,
+            'monthName': _getMonthName(month),
+            'expenseCount': 0, // No disponible en la API actual
+            'totalAmount': total,
+          };
+        }).toList();
       }
 
-      return results;
+      return [];
     } catch (e) {
       return [];
     }
@@ -147,62 +118,42 @@ class AdminStatsService {
   // Obtener distribución de gastos por categoría (global)
   Future<List<Map<String, dynamic>>> getCategoryDistribution() async {
     try {
-      final db = await _dbHelper.database;
+      final response = await _api.get('/admin/category-distribution');
 
-      final results = await db.rawQuery('''
-        SELECT
-          c.id,
-          c.name,
-          c.icon,
-          c.color,
-          COUNT(e.id) as count,
-          COALESCE(SUM(e.amount), 0) as total
-        FROM categories c
-        LEFT JOIN expenses e ON c.id = e.category_id
-        WHERE c.is_active = 1
-        GROUP BY c.id
-        HAVING count > 0
-        ORDER BY total DESC
-      ''');
+      if (response['success'] == true && response['distribution'] != null) {
+        final distribution = response['distribution'] as List;
 
-      return results;
+        return distribution.map((item) {
+          final category = item['category'];
+          return {
+            'id': category['id'],
+            'name': category['name'],
+            'icon': category['icon'],
+            'color': category['color'],
+            'count': 0, // No disponible en la API actual
+            'total': double.parse(item['total'].toString()),
+          };
+        }).toList();
+      }
+
+      return [];
     } catch (e) {
       return [];
     }
   }
 
-  // Obtener promedio de gastos diarios
+  // Obtener promedio de gastos diarios (método de compatibilidad)
   Future<Map<String, dynamic>> getDailyAverage() async {
-    try {
-      final db = await _dbHelper.database;
-
-      final result = await db.rawQuery('''
-        SELECT
-          COUNT(DISTINCT date) as days_with_expenses,
-          COUNT(*) as total_expenses,
-          COALESCE(SUM(amount), 0) as total_amount
-        FROM expenses
-      ''');
-
-      final data = result.first;
-      final daysWithExpenses = data['days_with_expenses'] as int? ?? 0;
-      final totalExpenses = data['total_expenses'] as int? ?? 0;
-      final totalAmount = (data['total_amount'] as num?)?.toDouble() ?? 0.0;
-
-      return {
-        'success': true,
-        'daysWithExpenses': daysWithExpenses,
-        'totalExpenses': totalExpenses,
-        'totalAmount': totalAmount,
-        'avgExpensesPerDay': daysWithExpenses > 0 ? totalExpenses / daysWithExpenses : 0.0,
-        'avgAmountPerDay': daysWithExpenses > 0 ? totalAmount / daysWithExpenses : 0.0,
-      };
-    } catch (e) {
-      return {
-        'success': false,
-        'message': 'Error al calcular promedios: ${e.toString()}',
-      };
-    }
+    // Este método requeriría un endpoint específico en el backend
+    // Por ahora retornamos valores por defecto
+    return {
+      'success': true,
+      'daysWithExpenses': 0,
+      'totalExpenses': 0,
+      'totalAmount': 0.0,
+      'avgExpensesPerDay': 0.0,
+      'avgAmountPerDay': 0.0,
+    };
   }
 
   String _getMonthName(int month) {

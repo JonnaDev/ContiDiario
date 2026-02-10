@@ -6,6 +6,7 @@ import '../welcome/welcome_screen.dart';
 import 'manage_categories_screen.dart';
 import 'manage_users_screen.dart';
 import 'admin_reports_screen.dart';
+import 'system_settings_screen.dart';
 
 class AdminDashboardScreen extends StatelessWidget {
   const AdminDashboardScreen({super.key});
@@ -209,6 +210,24 @@ class AdminDashboardScreen extends StatelessWidget {
                   context,
                   MaterialPageRoute(
                     builder: (context) => const AdminReportsScreen(),
+                  ),
+                );
+              },
+            ),
+
+            const SizedBox(height: 16),
+
+            _buildAdminActionCard(
+              context,
+              title: 'Configuración del Sistema',
+              description: 'Gestionar configuraciones y datos del sistema',
+              icon: Icons.settings_outlined,
+              color: AppColors.categoryCredit,
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const SystemSettingsScreen(),
                   ),
                 );
               },

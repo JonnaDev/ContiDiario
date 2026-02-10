@@ -336,11 +336,7 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
 
     setState(() => _isLoading = true);
 
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final userId = authProvider.currentUser!.id!;
-
     final result = await _authService.changePassword(
-      userId: userId,
       currentPassword: _currentPasswordController.text,
       newPassword: _newPasswordController.text,
     );

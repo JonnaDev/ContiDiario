@@ -1,8 +1,8 @@
-import '../core/database/database_helper.dart';
 import '../models/user.dart';
+import 'api_service.dart';
 
 class AuthService {
-  final DatabaseHelper _dbHelper = DatabaseHelper.instance;
+  final ApiService _api = ApiService();
 
   // Registrar nuevo usuario
   Future<Map<String, dynamic>> register({
@@ -13,60 +13,42 @@ class AuthService {
     String role = 'user',
   }) async {
     try {
-      final db = await _dbHelper.database;
-
-      // Verificar si el usuario ya existe
-      final existingUser = await db.query(
-        'users',
-        where: 'username = ? OR email = ?',
-        whereArgs: [username, email],
-      );
-
-      if (existingUser.isNotEmpty) {
-        return {
-          'success': false,
-          'message': 'El usuario o email ya existe',
-        };
-      }
-
-      // Validar formato de email
-      if (!_isValidEmail(email)) {
-        return {
-          'success': false,
-          'message': 'El formato del email no es válido',
-        };
-      }
-
-      // Validar contraseña
-      if (password.length < 6) {
-        return {
-          'success': false,
-          'message': 'La contraseña debe tener al menos 6 caracteres',
-        };
-      }
-
-      // Hashear contraseña
-      final hashedPassword = _dbHelper.hashPassword(password);
-
-      // Crear usuario
-      final userId = await db.insert('users', {
+      final response = await _api.post('/register', {
         'username': username,
         'email': email,
-        'password': hashedPassword,
-        'role': role,
+        'password': password,
         'full_name': fullName,
-        'created_at': DateTime.now().toIso8601String(),
-        'is_active': 1,
+        'role': role,
       });
 
-      // Obtener usuario creado
-      final user = await getUserById(userId);
+      if (response['success'] == true) {
+        // Guardar token
+        final token = response['token'];
+        if (token != null) {
+          await _api.saveToken(token);
+        }
 
-      return {
-        'success': true,
-        'message': 'Usuario registrado exitosamente',
-        'user': user,
-      };
+        // Convertir user data a modelo User
+        final userData = response['user'];
+        final user = User.fromMap({
+          'id': userData['id'],
+          'username': userData['username'],
+          'email': userData['email'],
+          'password': '', // No se devuelve en la API
+          'role': userData['role'],
+          'full_name': userData['full_name'],
+          'is_active': userData['is_active'] ? 1 : 0,
+          'created_at': userData['created_at'],
+        });
+
+        return {
+          'success': true,
+          'message': response['message'] ?? 'Usuario registrado exitosamente',
+          'user': user,
+        };
+      }
+
+      return response;
     } catch (e) {
       return {
         'success': false,
@@ -81,45 +63,39 @@ class AuthService {
     required String password,
   }) async {
     try {
-      final db = await _dbHelper.database;
+      final response = await _api.post('/login', {
+        'username': usernameOrEmail,
+        'password': password,
+      });
 
-      // Buscar usuario por username o email
-      final users = await db.query(
-        'users',
-        where: 'username = ? OR email = ?',
-        whereArgs: [usernameOrEmail, usernameOrEmail],
-      );
+      if (response['success'] == true) {
+        // Guardar token
+        final token = response['token'];
+        if (token != null) {
+          await _api.saveToken(token);
+        }
 
-      if (users.isEmpty) {
+        // Convertir user data a modelo User
+        final userData = response['user'];
+        final user = User.fromMap({
+          'id': userData['id'],
+          'username': userData['username'],
+          'email': userData['email'],
+          'password': '', // No se devuelve en la API
+          'role': userData['role'],
+          'full_name': userData['full_name'],
+          'is_active': userData['is_active'] ? 1 : 0,
+          'created_at': userData['created_at'],
+        });
+
         return {
-          'success': false,
-          'message': 'Usuario no encontrado',
+          'success': true,
+          'message': response['message'] ?? 'Inicio de sesión exitoso',
+          'user': user,
         };
       }
 
-      final user = User.fromMap(users.first);
-
-      // Verificar si el usuario está activo
-      if (!user.isUserActive) {
-        return {
-          'success': false,
-          'message': 'Usuario inactivo. Contacte al administrador',
-        };
-      }
-
-      // Verificar contraseña
-      if (!_dbHelper.verifyPassword(password, user.password)) {
-        return {
-          'success': false,
-          'message': 'Contraseña incorrecta',
-        };
-      }
-
-      return {
-        'success': true,
-        'message': 'Inicio de sesión exitoso',
-        'user': user,
-      };
+      return response;
     } catch (e) {
       return {
         'success': false,
@@ -128,113 +104,74 @@ class AuthService {
     }
   }
 
-  // Obtener usuario por ID
-  Future<User?> getUserById(int id) async {
+  // Logout
+  Future<Map<String, dynamic>> logout() async {
     try {
-      final db = await _dbHelper.database;
-      final users = await db.query(
-        'users',
-        where: 'id = ?',
-        whereArgs: [id],
-      );
+      await _api.post('/logout', {});
 
-      if (users.isEmpty) return null;
-      return User.fromMap(users.first);
+      // Eliminar token local independientemente de la respuesta
+      await _api.deleteToken();
+
+      return {
+        'success': true,
+        'message': 'Sesión cerrada exitosamente',
+      };
     } catch (e) {
-      return null;
+      // Aún así eliminar el token local
+      await _api.deleteToken();
+
+      return {
+        'success': true,
+        'message': 'Sesión cerrada exitosamente',
+      };
     }
   }
 
-  // Obtener usuario por username
-  Future<User?> getUserByUsername(String username) async {
+  // Obtener usuario actual autenticado
+  Future<Map<String, dynamic>> me() async {
     try {
-      final db = await _dbHelper.database;
-      final users = await db.query(
-        'users',
-        where: 'username = ?',
-        whereArgs: [username],
-      );
+      final response = await _api.get('/me');
 
-      if (users.isEmpty) return null;
-      return User.fromMap(users.first);
+      if (response['success'] == true) {
+        final userData = response['user'];
+        final user = User.fromMap({
+          'id': userData['id'],
+          'username': userData['username'],
+          'email': userData['email'],
+          'password': '',
+          'role': userData['role'],
+          'full_name': userData['full_name'],
+          'is_active': userData['is_active'] ? 1 : 0,
+          'created_at': userData['created_at'],
+        });
+
+        return {
+          'success': true,
+          'user': user,
+        };
+      }
+
+      return response;
     } catch (e) {
-      return null;
-    }
-  }
-
-  // Obtener usuario por email
-  Future<User?> getUserByEmail(String email) async {
-    try {
-      final db = await _dbHelper.database;
-      final users = await db.query(
-        'users',
-        where: 'email = ?',
-        whereArgs: [email],
-      );
-
-      if (users.isEmpty) return null;
-      return User.fromMap(users.first);
-    } catch (e) {
-      return null;
-    }
-  }
-
-  // Actualizar usuario
-  Future<bool> updateUser(User user) async {
-    try {
-      final db = await _dbHelper.database;
-      await db.update(
-        'users',
-        user.toMap(),
-        where: 'id = ?',
-        whereArgs: [user.id],
-      );
-      return true;
-    } catch (e) {
-      return false;
+      return {
+        'success': false,
+        'message': 'Error al obtener usuario: ${e.toString()}',
+      };
     }
   }
 
   // Cambiar contraseña
   Future<Map<String, dynamic>> changePassword({
-    required int userId,
     required String currentPassword,
     required String newPassword,
   }) async {
     try {
-      final user = await getUserById(userId);
-      if (user == null) {
-        return {
-          'success': false,
-          'message': 'Usuario no encontrado',
-        };
-      }
+      final response = await _api.post('/change-password', {
+        'current_password': currentPassword,
+        'new_password': newPassword,
+      });
 
-      // Verificar contraseña actual
-      if (!_dbHelper.verifyPassword(currentPassword, user.password)) {
-        return {
-          'success': false,
-          'message': 'La contraseña actual es incorrecta',
-        };
-      }
-
-      // Validar nueva contraseña
-      if (newPassword.length < 6) {
-        return {
-          'success': false,
-          'message': 'La nueva contraseña debe tener al menos 6 caracteres',
-        };
-      }
-
-      // Actualizar contraseña
-      final hashedPassword = _dbHelper.hashPassword(newPassword);
-      final updatedUser = user.copyWith(password: hashedPassword);
-      await updateUser(updatedUser);
-
-      return {
-        'success': true,
-        'message': 'Contraseña actualizada exitosamente',
-      };
+      return response;
     } catch (e) {
       return {
         'success': false,
@@ -243,11 +180,54 @@ class AuthService {
     }
   }
 
-  // Validar email
-  bool _isValidEmail(String email) {
-    final emailRegex = RegExp(
-      r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$',
-    );
-    return emailRegex.hasMatch(email);
+  // Verificar si hay sesión activa
+  Future<bool> isAuthenticated() async {
+    return await _api.hasToken();
+  }
+
+  // Obtener usuario por ID (método de compatibilidad)
+  Future<User?> getUserById(int id) async {
+    // Este método ya no es necesario con la API, pero se mantiene por compatibilidad
+    final result = await me();
+    if (result['success'] == true) {
+      final user = result['user'] as User;
+      if (user.id == id) {
+        return user;
+      }
+    }
+    return null;
+  }
+
+  // Obtener usuario por username (método de compatibilidad)
+  Future<User?> getUserByUsername(String username) async {
+    // Este método ya no es necesario con la API, pero se mantiene por compatibilidad
+    final result = await me();
+    if (result['success'] == true) {
+      final user = result['user'] as User;
+      if (user.username == username) {
+        return user;
+      }
+    }
+    return null;
+  }
+
+  // Obtener usuario por email (método de compatibilidad)
+  Future<User?> getUserByEmail(String email) async {
+    // Este método ya no es necesario con la API, pero se mantiene por compatibilidad
+    final result = await me();
+    if (result['success'] == true) {
+      final user = result['user'] as User;
+      if (user.email == email) {
+        return user;
+      }
+    }
+    return null;
+  }
+
+  // Actualizar usuario (método de compatibilidad - no implementado en API actual)
+  Future<bool> updateUser(User user) async {
+    // Este método requeriría un endpoint adicional en el backend
+    // Por ahora retornamos false
+    return false;
   }
 }

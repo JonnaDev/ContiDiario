@@ -1,8 +1,8 @@
-import '../core/database/database_helper.dart';
 import '../models/expense.dart';
+import 'api_service.dart';
 
 class ExpenseService {
-  final DatabaseHelper _dbHelper = DatabaseHelper.instance;
+  final ApiService _api = ApiService();
 
   // Crear nuevo gasto
   Future<Map<String, dynamic>> createExpense({
@@ -13,31 +13,25 @@ class ExpenseService {
     required String date,
   }) async {
     try {
-      final db = await _dbHelper.database;
+      final response = await _api.post('/expenses', {
+        'category_id': categoryId,
+        'amount': amount,
+        'date': date,
+        'description': description,
+      });
 
-      if (amount <= 0) {
+      if (response['success'] == true) {
+        final expenseData = response['expense'];
+        final expense = _mapExpenseFromApi(expenseData);
+
         return {
-          'success': false,
-          'message': 'El monto debe ser mayor a 0',
+          'success': true,
+          'message': response['message'] ?? 'Gasto registrado exitosamente',
+          'expense': expense,
         };
       }
 
-      final expenseId = await db.insert('expenses', {
-        'user_id': userId,
-        'category_id': categoryId,
-        'amount': amount,
-        'description': description,
-        'date': date,
-        'created_at': DateTime.now().toIso8601String(),
-      });
-
-      final expense = await getExpenseById(expenseId);
-
-      return {
-        'success': true,
-        'message': 'Gasto registrado exitosamente',
-        'expense': expense,
-      };
+      return response;
     } catch (e) {
       return {
         'success': false,
@@ -49,20 +43,11 @@ class ExpenseService {
   // Obtener gasto por ID
   Future<Expense?> getExpenseById(int id) async {
     try {
-      final db = await _dbHelper.database;
-      final results = await db.rawQuery('''
-        SELECT
-          e.*,
-          c.name as category_name,
-          c.icon as category_icon,
-          c.color as category_color
-        FROM expenses e
-        LEFT JOIN categories c ON e.category_id = c.id
-        WHERE e.id = ?
-      ''', [id]);
-
-      if (results.isEmpty) return null;
-      return Expense.fromMap(results.first);
+      final expenses = await getUserExpenses(userId: 0);
+      return expenses.firstWhere(
+        (exp) => exp.id == id,
+        orElse: () => throw Exception('Expense not found'),
+      );
     } catch (e) {
       return null;
     }
@@ -76,40 +61,27 @@ class ExpenseService {
     int? categoryId,
   }) async {
     try {
-      final db = await _dbHelper.database;
+      final response = await _api.get('/expenses');
 
-      String query = '''
-        SELECT
-          e.*,
-          c.name as category_name,
-          c.icon as category_icon,
-          c.color as category_color
-        FROM expenses e
-        LEFT JOIN categories c ON e.category_id = c.id
-        WHERE e.user_id = ?
-      ''';
+      if (response['success'] == true) {
+        final expensesData = response['expenses'] as List;
+        var expenses = expensesData.map((data) => _mapExpenseFromApi(data)).toList();
 
-      List<dynamic> args = [userId];
+        // Filtrar por fechas si se especifican (filtrado local)
+        if (startDate != null) {
+          expenses = expenses.where((e) => e.date.compareTo(startDate) >= 0).toList();
+        }
+        if (endDate != null) {
+          expenses = expenses.where((e) => e.date.compareTo(endDate) <= 0).toList();
+        }
+        if (categoryId != null) {
+          expenses = expenses.where((e) => e.categoryId == categoryId).toList();
+        }
 
-      if (startDate != null) {
-        query += ' AND e.date >= ?';
-        args.add(startDate);
+        return expenses;
       }
 
-      if (endDate != null) {
-        query += ' AND e.date <= ?';
-        args.add(endDate);
-      }
-
-      if (categoryId != null) {
-        query += ' AND e.category_id = ?';
-        args.add(categoryId);
-      }
-
-      query += ' ORDER BY e.date DESC, e.created_at DESC';
-
-      final results = await db.rawQuery(query, args);
-      return results.map((map) => Expense.fromMap(map)).toList();
+      return [];
     } catch (e) {
       return [];
     }
@@ -153,30 +125,21 @@ class ExpenseService {
   // Actualizar gasto
   Future<Map<String, dynamic>> updateExpense(Expense expense) async {
     try {
-      final db = await _dbHelper.database;
+      final response = await _api.put('/expenses/${expense.id}', {
+        'category_id': expense.categoryId,
+        'amount': expense.amount,
+        'date': expense.date,
+        'description': expense.description,
+      });
 
-      if (expense.amount <= 0) {
+      if (response['success'] == true) {
         return {
-          'success': false,
-          'message': 'El monto debe ser mayor a 0',
+          'success': true,
+          'message': response['message'] ?? 'Gasto actualizado exitosamente',
         };
       }
 
-      final updatedExpense = expense.copyWith(
-        updatedAt: DateTime.now().toIso8601String(),
-      );
-
-      await db.update(
-        'expenses',
-        updatedExpense.toMap(),
-        where: 'id = ?',
-        whereArgs: [expense.id],
-      );
-
-      return {
-        'success': true,
-        'message': 'Gasto actualizado exitosamente',
-      };
+      return response;
     } catch (e) {
       return {
         'success': false,
@@ -188,18 +151,16 @@ class ExpenseService {
   // Eliminar gasto
   Future<Map<String, dynamic>> deleteExpense(int expenseId) async {
     try {
-      final db = await _dbHelper.database;
+      final response = await _api.delete('/expenses/$expenseId');
 
-      await db.delete(
-        'expenses',
-        where: 'id = ?',
-        whereArgs: [expenseId],
-      );
+      if (response['success'] == true) {
+        return {
+          'success': true,
+          'message': response['message'] ?? 'Gasto eliminado exitosamente',
+        };
+      }
 
-      return {
-        'success': true,
-        'message': 'Gasto eliminado exitosamente',
-      };
+      return response;
     } catch (e) {
       return {
         'success': false,
@@ -232,25 +193,32 @@ class ExpenseService {
   // Obtener gastos por categoría
   Future<Map<String, dynamic>> getExpensesByCategory(int userId) async {
     try {
-      final db = await _dbHelper.database;
+      final response = await _api.get('/expenses/stats');
 
-      final results = await db.rawQuery('''
-        SELECT
-          c.id,
-          c.name,
-          c.icon,
-          c.color,
-          COUNT(e.id) as count,
-          COALESCE(SUM(e.amount), 0) as total
-        FROM categories c
-        LEFT JOIN expenses e ON c.id = e.category_id AND e.user_id = ?
-        GROUP BY c.id
-        ORDER BY total DESC
-      ''', [userId]);
+      if (response['success'] == true && response['stats'] != null) {
+        final stats = response['stats'];
+        final byCategory = stats['by_category'] as List;
+
+        return {
+          'success': true,
+          'data': byCategory.map((item) {
+            final category = item['category'];
+            return {
+              'id': category['id'],
+              'name': category['name'],
+              'icon': category['icon'],
+              'color': category['color'],
+              'total': double.parse(item['total'].toString()),
+              'count': item['count'] ?? 0,
+            };
+          }).toList(),
+        };
+      }
 
       return {
-        'success': true,
-        'data': results,
+        'success': false,
+        'message': 'Error al obtener gastos por categoría',
+        'data': [],
       };
     } catch (e) {
       return {
@@ -264,25 +232,23 @@ class ExpenseService {
   // Obtener estadísticas del mes
   Future<Map<String, dynamic>> getMonthlyStats(int userId) async {
     try {
-      final now = DateTime.now();
-      final monthExpenses = await getMonthExpenses(userId, now);
-      final todayExpenses = await getTodayExpenses(userId);
+      final response = await _api.get('/expenses/stats');
 
-      final monthTotal = monthExpenses.fold<double>(
-        0.0,
-        (sum, expense) => sum + expense.amount,
-      );
-      final todayTotal = todayExpenses.fold<double>(
-        0.0,
-        (sum, expense) => sum + expense.amount,
-      );
+      if (response['success'] == true && response['stats'] != null) {
+        final stats = response['stats'];
+
+        return {
+          'success': true,
+          'monthTotal': double.parse(stats['month_total'].toString()),
+          'todayTotal': double.parse(stats['today_total'].toString()),
+          'monthCount': 0, // No disponible en la API actual
+          'todayCount': 0, // No disponible en la API actual
+        };
+      }
 
       return {
-        'success': true,
-        'monthTotal': monthTotal,
-        'todayTotal': todayTotal,
-        'monthCount': monthExpenses.length,
-        'todayCount': todayExpenses.length,
+        'success': false,
+        'message': 'Error al obtener estadísticas',
       };
     } catch (e) {
       return {
@@ -290,5 +256,23 @@ class ExpenseService {
         'message': 'Error al obtener estadísticas',
       };
     }
+  }
+
+  // Mapear expense desde API
+  Expense _mapExpenseFromApi(Map<String, dynamic> data) {
+    final category = data['category'];
+    return Expense.fromMap({
+      'id': data['id'],
+      'user_id': data['user_id'],
+      'category_id': data['category_id'],
+      'amount': double.parse(data['amount'].toString()),
+      'date': data['date'],
+      'description': data['description'],
+      'created_at': data['created_at'],
+      'updated_at': data['updated_at'] ?? data['created_at'],
+      'category_name': category?['name'],
+      'category_icon': category?['icon'],
+      'category_color': category?['color'],
+    });
   }
 }

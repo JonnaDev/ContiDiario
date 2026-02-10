@@ -1,21 +1,31 @@
-import '../core/database/database_helper.dart';
 import '../models/category.dart';
+import 'api_service.dart';
 
 class CategoryService {
-  final DatabaseHelper _dbHelper = DatabaseHelper.instance;
+  final ApiService _api = ApiService();
 
   // Obtener todas las categorías activas
   Future<List<Category>> getAllCategories({bool onlyActive = true}) async {
     try {
-      final db = await _dbHelper.database;
-      final List<Map<String, dynamic>> maps = await db.query(
-        'categories',
-        where: onlyActive ? 'is_active = ?' : null,
-        whereArgs: onlyActive ? [1] : null,
-        orderBy: 'name ASC',
-      );
+      final response = await _api.get('/categories');
 
-      return List.generate(maps.length, (i) => Category.fromMap(maps[i]));
+      if (response['success'] == true) {
+        final categoriesData = response['categories'] as List;
+        return categoriesData
+            .map((data) => Category.fromMap({
+                  'id': data['id'],
+                  'name': data['name'],
+                  'icon': data['icon'],
+                  'color': data['color'],
+                  'created_by': data['created_by'],
+                  'created_at': data['created_at'],
+                  'is_active': data['is_active'] ? 1 : 0,
+                }))
+            .where((cat) => !onlyActive || cat.isActive == 1)
+            .toList();
+      }
+
+      return [];
     } catch (e) {
       return [];
     }
@@ -24,15 +34,11 @@ class CategoryService {
   // Obtener categoría por ID
   Future<Category?> getCategoryById(int id) async {
     try {
-      final db = await _dbHelper.database;
-      final maps = await db.query(
-        'categories',
-        where: 'id = ?',
-        whereArgs: [id],
+      final categories = await getAllCategories(onlyActive: false);
+      return categories.firstWhere(
+        (cat) => cat.id == id,
+        orElse: () => throw Exception('Category not found'),
       );
-
-      if (maps.isEmpty) return null;
-      return Category.fromMap(maps.first);
     } catch (e) {
       return null;
     }
@@ -46,39 +52,32 @@ class CategoryService {
     required int createdBy,
   }) async {
     try {
-      final db = await _dbHelper.database;
-
-      // Verificar si ya existe una categoría con ese nombre
-      final existing = await db.query(
-        'categories',
-        where: 'name = ?',
-        whereArgs: [name],
-      );
-
-      if (existing.isNotEmpty) {
-        return {
-          'success': false,
-          'message': 'Ya existe una categoría con ese nombre',
-        };
-      }
-
-      // Insertar categoría
-      final categoryId = await db.insert('categories', {
+      final response = await _api.post('/categories', {
         'name': name,
         'icon': icon,
         'color': color,
-        'created_by': createdBy,
-        'created_at': DateTime.now().toIso8601String(),
-        'is_active': 1,
       });
 
-      final category = await getCategoryById(categoryId);
+      if (response['success'] == true) {
+        final categoryData = response['category'];
+        final category = Category.fromMap({
+          'id': categoryData['id'],
+          'name': categoryData['name'],
+          'icon': categoryData['icon'],
+          'color': categoryData['color'],
+          'created_by': categoryData['created_by'],
+          'created_at': categoryData['created_at'],
+          'is_active': categoryData['is_active'] ? 1 : 0,
+        });
 
-      return {
-        'success': true,
-        'message': 'Categoría creada exitosamente',
-        'category': category,
-      };
+        return {
+          'success': true,
+          'message': response['message'] ?? 'Categoría creada exitosamente',
+          'category': category,
+        };
+      }
+
+      return response;
     } catch (e) {
       return {
         'success': false,
@@ -90,33 +89,21 @@ class CategoryService {
   // Actualizar categoría
   Future<Map<String, dynamic>> updateCategory(Category category) async {
     try {
-      final db = await _dbHelper.database;
+      final response = await _api.put('/categories/${category.id}', {
+        'name': category.name,
+        'icon': category.icon,
+        'color': category.color,
+        'is_active': category.isActive == 1,
+      });
 
-      // Verificar si existe otra categoría con el mismo nombre
-      final existing = await db.query(
-        'categories',
-        where: 'name = ? AND id != ?',
-        whereArgs: [category.name, category.id],
-      );
-
-      if (existing.isNotEmpty) {
+      if (response['success'] == true) {
         return {
-          'success': false,
-          'message': 'Ya existe otra categoría con ese nombre',
+          'success': true,
+          'message': response['message'] ?? 'Categoría actualizada exitosamente',
         };
       }
 
-      await db.update(
-        'categories',
-        category.toMap(),
-        where: 'id = ?',
-        whereArgs: [category.id],
-      );
-
-      return {
-        'success': true,
-        'message': 'Categoría actualizada exitosamente',
-      };
+      return response;
     } catch (e) {
       return {
         'success': false,
@@ -128,30 +115,19 @@ class CategoryService {
   // Activar/Desactivar categoría
   Future<Map<String, dynamic>> toggleCategoryStatus(int categoryId) async {
     try {
-      final db = await _dbHelper.database;
-      final category = await getCategoryById(categoryId);
+      final response = await _api.post('/categories/$categoryId/toggle', {});
 
-      if (category == null) {
+      if (response['success'] == true) {
+        final categoryData = response['category'];
+        final isActive = categoryData['is_active'] as bool;
+
         return {
-          'success': false,
-          'message': 'Categoría no encontrada',
+          'success': true,
+          'message': isActive ? 'Categoría activada' : 'Categoría desactivada',
         };
       }
 
-      final newStatus = category.isActive == 1 ? 0 : 1;
-      await db.update(
-        'categories',
-        {'is_active': newStatus},
-        where: 'id = ?',
-        whereArgs: [categoryId],
-      );
-
-      return {
-        'success': true,
-        'message': newStatus == 1
-            ? 'Categoría activada'
-            : 'Categoría desactivada',
-      };
+      return response;
     } catch (e) {
       return {
         'success': false,
@@ -163,34 +139,16 @@ class CategoryService {
   // Eliminar categoría (solo si no tiene gastos asociados)
   Future<Map<String, dynamic>> deleteCategory(int categoryId) async {
     try {
-      final db = await _dbHelper.database;
+      final response = await _api.delete('/categories/$categoryId');
 
-      // Verificar si tiene gastos asociados
-      final expenses = await db.query(
-        'expenses',
-        where: 'category_id = ?',
-        whereArgs: [categoryId],
-        limit: 1,
-      );
-
-      if (expenses.isNotEmpty) {
+      if (response['success'] == true) {
         return {
-          'success': false,
-          'message':
-              'No se puede eliminar la categoría porque tiene gastos asociados',
+          'success': true,
+          'message': response['message'] ?? 'Categoría eliminada exitosamente',
         };
       }
 
-      await db.delete(
-        'categories',
-        where: 'id = ?',
-        whereArgs: [categoryId],
-      );
-
-      return {
-        'success': true,
-        'message': 'Categoría eliminada exitosamente',
-      };
+      return response;
     } catch (e) {
       return {
         'success': false,
@@ -199,38 +157,14 @@ class CategoryService {
     }
   }
 
-  // Obtener categorías más usadas
+  // Obtener categorías más usadas (método de compatibilidad)
   Future<List<Map<String, dynamic>>> getMostUsedCategories({
     int? userId,
     int limit = 5,
   }) async {
-    try {
-      final db = await _dbHelper.database;
-
-      final String query = '''
-        SELECT
-          c.id,
-          c.name,
-          c.icon,
-          c.color,
-          COUNT(e.id) as usage_count,
-          SUM(e.amount) as total_amount
-        FROM categories c
-        LEFT JOIN expenses e ON c.id = e.category_id
-        ${userId != null ? 'WHERE e.user_id = ?' : ''}
-        GROUP BY c.id
-        ORDER BY usage_count DESC
-        LIMIT ?
-      ''';
-
-      final results = await db.rawQuery(
-        query,
-        userId != null ? [userId, limit] : [limit],
-      );
-
-      return results;
-    } catch (e) {
-      return [];
-    }
+    // Este método requiere un endpoint específico en el backend
+    // Por ahora retornamos lista vacía
+    // Se puede implementar usando el endpoint /admin/top-categories
+    return [];
   }
 }

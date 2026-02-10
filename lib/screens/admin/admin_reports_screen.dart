@@ -22,6 +22,10 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
   List<Map<String, dynamic>> _categoryDistribution = [];
   Map<String, dynamic> _dailyAverage = {};
 
+  // Filtros
+  DateTimeRange? _selectedDateRange;
+  int _trendMonths = 6;
+
   @override
   void initState() {
     super.initState();
@@ -34,19 +38,145 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
     _systemStats = await _statsService.getSystemStats();
     _topCategories = await _statsService.getMostUsedCategories(limit: 5);
     _topSpenders = await _statsService.getTopSpenders(limit: 5);
-    _expenseTrend = await _statsService.getExpenseTrend(months: 6);
+    _expenseTrend = await _statsService.getExpenseTrend(months: _trendMonths);
     _categoryDistribution = await _statsService.getCategoryDistribution();
     _dailyAverage = await _statsService.getDailyAverage();
 
     setState(() => _isLoading = false);
   }
 
+  void _clearFilters() {
+    setState(() {
+      _selectedDateRange = null;
+      _trendMonths = 6;
+    });
+    _loadData();
+  }
+
+  void _showFilterSheet() {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => _buildFilterSheet(),
+    );
+  }
+
+  Widget _buildFilterSheet() {
+    return StatefulBuilder(
+      builder: (context, setModalState) {
+        return Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Filtros de Reportes',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+
+              // Filtro de tendencia (meses)
+              Text(
+                'Período de Tendencia',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: [3, 6, 12].map((months) {
+                  return ChoiceChip(
+                    label: Text('$months meses'),
+                    selected: _trendMonths == months,
+                    onSelected: (selected) {
+                      if (selected) {
+                        setModalState(() => _trendMonths = months);
+                        setState(() => _trendMonths = months);
+                      }
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 24),
+
+              // Filtro por fecha
+              Text(
+                'Rango de Fechas (Próximamente)',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Filtrar datos por período específico estará disponible pronto',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.grey,
+                    ),
+              ),
+              const SizedBox(height: 24),
+
+              // Botones
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () {
+                        _clearFilters();
+                        Navigator.pop(context);
+                      },
+                      child: const Text('Resetear'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _loadData();
+                      },
+                      child: const Text('Aplicar'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final hasActiveFilters = _trendMonths != 6 || _selectedDateRange != null;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Reportes del Sistema'),
         actions: [
+          IconButton(
+            icon: Icon(
+              Icons.filter_list,
+              color: hasActiveFilters ? AppColors.accent : null,
+            ),
+            onPressed: _showFilterSheet,
+            tooltip: 'Filtros',
+          ),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _loadData,

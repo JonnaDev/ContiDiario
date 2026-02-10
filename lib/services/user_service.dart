@@ -1,32 +1,56 @@
-import '../core/database/database_helper.dart';
 import '../models/user.dart';
+import 'api_service.dart';
 
 class UserService {
-  final DatabaseHelper _dbHelper = DatabaseHelper.instance;
+  final ApiService _api = ApiService();
 
-  // Obtener todos los usuarios
+  // Obtener todos los usuarios (solo admin)
   Future<List<User>> getAllUsers() async {
     try {
-      final db = await _dbHelper.database;
-      final users = await db.query('users', orderBy: 'created_at DESC');
-      return users.map((map) => User.fromMap(map)).toList();
+      final response = await _api.get('/admin/users');
+
+      if (response['success'] == true) {
+        final usersData = response['users'] as List;
+        return usersData
+            .map((data) => User.fromMap({
+                  'id': data['id'],
+                  'username': data['username'],
+                  'email': data['email'],
+                  'password': '', // No se devuelve en la API
+                  'role': data['role'],
+                  'full_name': data['full_name'],
+                  'is_active': data['is_active'] ? 1 : 0,
+                  'created_at': data['created_at'],
+                }))
+            .toList();
+      }
+
+      return [];
     } catch (e) {
       return [];
     }
   }
 
-  // Obtener usuario por ID
+  // Obtener usuario por ID (solo admin)
   Future<User?> getUserById(int id) async {
     try {
-      final db = await _dbHelper.database;
-      final users = await db.query(
-        'users',
-        where: 'id = ?',
-        whereArgs: [id],
-      );
+      final response = await _api.get('/admin/users/$id');
 
-      if (users.isEmpty) return null;
-      return User.fromMap(users.first);
+      if (response['success'] == true) {
+        final userData = response['user'];
+        return User.fromMap({
+          'id': userData['id'],
+          'username': userData['username'],
+          'email': userData['email'],
+          'password': '',
+          'role': userData['role'],
+          'full_name': userData['full_name'],
+          'is_active': userData['is_active'] ? 1 : 0,
+          'created_at': userData['created_at'],
+        });
+      }
+
+      return null;
     } catch (e) {
       return null;
     }
@@ -41,62 +65,35 @@ class UserService {
     String role = 'user',
   }) async {
     try {
-      final db = await _dbHelper.database;
-
-      // Verificar si ya existe
-      final existing = await db.query(
-        'users',
-        where: 'username = ? OR email = ?',
-        whereArgs: [username, email],
-      );
-
-      if (existing.isNotEmpty) {
-        return {
-          'success': false,
-          'message': 'El usuario o email ya existe',
-        };
-      }
-
-      // Validar email
-      final emailRegex = RegExp(
-        r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$',
-      );
-      if (!emailRegex.hasMatch(email)) {
-        return {
-          'success': false,
-          'message': 'Formato de email inválido',
-        };
-      }
-
-      // Validar contraseña
-      if (password.length < 6) {
-        return {
-          'success': false,
-          'message': 'La contraseña debe tener al menos 6 caracteres',
-        };
-      }
-
-      // Hashear contraseña
-      final hashedPassword = _dbHelper.hashPassword(password);
-
-      // Insertar usuario
-      final userId = await db.insert('users', {
+      final response = await _api.post('/admin/users', {
         'username': username,
         'email': email,
-        'password': hashedPassword,
-        'role': role,
+        'password': password,
         'full_name': fullName,
-        'created_at': DateTime.now().toIso8601String(),
-        'is_active': 1,
+        'role': role,
       });
 
-      final user = await getUserById(userId);
+      if (response['success'] == true) {
+        final userData = response['user'];
+        final user = User.fromMap({
+          'id': userData['id'],
+          'username': userData['username'],
+          'email': userData['email'],
+          'password': '',
+          'role': userData['role'],
+          'full_name': userData['full_name'],
+          'is_active': userData['is_active'] ? 1 : 0,
+          'created_at': userData['created_at'],
+        });
 
-      return {
-        'success': true,
-        'message': 'Usuario creado exitosamente',
-        'user': user,
-      };
+        return {
+          'success': true,
+          'message': response['message'] ?? 'Usuario creado exitosamente',
+          'user': user,
+        };
+      }
+
+      return response;
     } catch (e) {
       return {
         'success': false,
@@ -105,36 +102,24 @@ class UserService {
     }
   }
 
-  // Actualizar usuario
+  // Actualizar usuario (solo admin)
   Future<Map<String, dynamic>> updateUser(User user) async {
     try {
-      final db = await _dbHelper.database;
+      final response = await _api.put('/admin/users/${user.id}', {
+        'username': user.username,
+        'email': user.email,
+        'full_name': user.fullName,
+        'role': user.role,
+      });
 
-      // Verificar si existe otro usuario con el mismo username o email
-      final existing = await db.query(
-        'users',
-        where: '(username = ? OR email = ?) AND id != ?',
-        whereArgs: [user.username, user.email, user.id],
-      );
-
-      if (existing.isNotEmpty) {
+      if (response['success'] == true) {
         return {
-          'success': false,
-          'message': 'El usuario o email ya existe',
+          'success': true,
+          'message': response['message'] ?? 'Usuario actualizado exitosamente',
         };
       }
 
-      await db.update(
-        'users',
-        user.toMap(),
-        where: 'id = ?',
-        whereArgs: [user.id],
-      );
-
-      return {
-        'success': true,
-        'message': 'Usuario actualizado exitosamente',
-      };
+      return response;
     } catch (e) {
       return {
         'success': false,
@@ -143,39 +128,19 @@ class UserService {
     }
   }
 
-  // Activar/Desactivar usuario
+  // Activar/Desactivar usuario (solo admin)
   Future<Map<String, dynamic>> toggleUserStatus(int userId) async {
     try {
-      final db = await _dbHelper.database;
-      final user = await getUserById(userId);
+      final response = await _api.post('/admin/users/$userId/toggle', {});
 
-      if (user == null) {
+      if (response['success'] == true) {
         return {
-          'success': false,
-          'message': 'Usuario no encontrado',
+          'success': true,
+          'message': response['message'] ?? 'Estado actualizado exitosamente',
         };
       }
 
-      // No permitir desactivar al admin principal
-      if (user.username == 'admin') {
-        return {
-          'success': false,
-          'message': 'No se puede desactivar al administrador principal',
-        };
-      }
-
-      final newStatus = user.isActive == 1 ? 0 : 1;
-      await db.update(
-        'users',
-        {'is_active': newStatus},
-        where: 'id = ?',
-        whereArgs: [userId],
-      );
-
-      return {
-        'success': true,
-        'message': newStatus == 1 ? 'Usuario activado' : 'Usuario desactivado',
-      };
+      return response;
     } catch (e) {
       return {
         'success': false,
@@ -184,53 +149,19 @@ class UserService {
     }
   }
 
-  // Eliminar usuario
+  // Eliminar usuario (solo admin)
   Future<Map<String, dynamic>> deleteUser(int userId) async {
     try {
-      final db = await _dbHelper.database;
-      final user = await getUserById(userId);
+      final response = await _api.delete('/admin/users/$userId');
 
-      if (user == null) {
+      if (response['success'] == true) {
         return {
-          'success': false,
-          'message': 'Usuario no encontrado',
+          'success': true,
+          'message': response['message'] ?? 'Usuario eliminado exitosamente',
         };
       }
 
-      // No permitir eliminar al admin principal
-      if (user.username == 'admin') {
-        return {
-          'success': false,
-          'message': 'No se puede eliminar al administrador principal',
-        };
-      }
-
-      // Verificar si tiene gastos asociados
-      final expenses = await db.query(
-        'expenses',
-        where: 'user_id = ?',
-        whereArgs: [userId],
-        limit: 1,
-      );
-
-      if (expenses.isNotEmpty) {
-        return {
-          'success': false,
-          'message':
-              'No se puede eliminar el usuario porque tiene gastos registrados',
-        };
-      }
-
-      await db.delete(
-        'users',
-        where: 'id = ?',
-        whereArgs: [userId],
-      );
-
-      return {
-        'success': true,
-        'message': 'Usuario eliminado exitosamente',
-      };
+      return response;
     } catch (e) {
       return {
         'success': false,
@@ -239,72 +170,49 @@ class UserService {
     }
   }
 
-  // Obtener estadísticas de usuarios
+  // Obtener estadísticas de usuarios (solo admin)
   Future<Map<String, dynamic>> getUserStats() async {
     try {
-      final db = await _dbHelper.database;
+      final response = await _api.get('/admin/users/stats');
 
-      final totalUsers = await db.rawQuery('SELECT COUNT(*) as count FROM users');
-      final activeUsers = await db.rawQuery(
-        'SELECT COUNT(*) as count FROM users WHERE is_active = 1',
-      );
-      final adminUsers = await db.rawQuery(
-        "SELECT COUNT(*) as count FROM users WHERE role = 'admin'",
-      );
+      if (response['success'] == true && response['stats'] != null) {
+        final stats = response['stats'];
+        return {
+          'success': true,
+          'totalUsers': stats['total_users'] ?? 0,
+          'activeUsers': stats['active_users'] ?? 0,
+          'adminUsers': stats['admin_users'] ?? 0,
+          'inactiveUsers': stats['inactive_users'] ?? 0,
+        };
+      }
 
-      return {
-        'success': true,
-        'totalUsers': totalUsers.first['count'] ?? 0,
-        'activeUsers': activeUsers.first['count'] ?? 0,
-        'adminUsers': adminUsers.first['count'] ?? 0,
-      };
-    } catch (e) {
       return {
         'success': false,
         'message': 'Error al obtener estadísticas',
       };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Error al obtener estadísticas: ${e.toString()}',
+      };
     }
   }
 
-  // Cambiar rol del usuario
+  // Cambiar rol del usuario (solo admin)
   Future<Map<String, dynamic>> changeUserRole(int userId, String newRole) async {
     try {
-      final db = await _dbHelper.database;
-      final user = await getUserById(userId);
+      final response = await _api.post('/admin/users/$userId/role', {
+        'role': newRole,
+      });
 
-      if (user == null) {
+      if (response['success'] == true) {
         return {
-          'success': false,
-          'message': 'Usuario no encontrado',
+          'success': true,
+          'message': response['message'] ?? 'Rol actualizado exitosamente',
         };
       }
 
-      // No permitir cambiar rol del admin principal
-      if (user.username == 'admin') {
-        return {
-          'success': false,
-          'message': 'No se puede cambiar el rol del administrador principal',
-        };
-      }
-
-      if (newRole != 'admin' && newRole != 'user') {
-        return {
-          'success': false,
-          'message': 'Rol inválido',
-        };
-      }
-
-      await db.update(
-        'users',
-        {'role': newRole},
-        where: 'id = ?',
-        whereArgs: [userId],
-      );
-
-      return {
-        'success': true,
-        'message': 'Rol actualizado exitosamente',
-      };
+      return response;
     } catch (e) {
       return {
         'success': false,

@@ -24,21 +24,21 @@ class WelcomeScreen extends StatelessWidget {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              AppColors.primary,
-              AppColors.primaryLight,
-              AppColors.accent.withValues(alpha: 0.3),
-            ],
-          ),
+        @override
+        Widget build(BuildContext context) {
+          return Scaffold(
+            body: Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            AppColors.primary,      // Azul oscuro arriba
+            AppColors.primaryLight, // Azul claro abajo
+          ],
         ),
+      ),
+
         child: SafeArea(
           child: Column(
             children: [
@@ -77,23 +77,29 @@ class WelcomeScreen extends StatelessWidget {
                       const SizedBox(height: 40),
 
                       // Título
-                      Text(
-                        'Conti Diario',
-                        style: Theme.of(context).textTheme.displayLarge?.copyWith(
-                              color: AppColors.white,
-                              fontWeight: FontWeight.bold,
-                            ),
+                      Center(
+                        child: Text(
+                          'Conti Diario',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.displayLarge?.copyWith(
+                                color: AppColors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
+                        ),
                       ),
 
                       const SizedBox(height: 16),
 
                       // Subtítulo
-                      Text(
-                        'Tu aliado financiero personal',
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                              color: AppColors.white.withValues(alpha: 0.9),
-                              fontWeight: FontWeight.w500,
-                            ),
+                      Center(
+                        child: Text(
+                          'Tu aliado financiero personal',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                                color: AppColors.white.withValues(alpha: 0.9),
+                                fontWeight: FontWeight.w500,
+                              ),
+                        ),
                       ),
 
                       const SizedBox(height: 40),
@@ -197,9 +203,9 @@ class WelcomeScreen extends StatelessWidget {
 
                     // Texto informativo
                     Text(
-                      '100% gratis y sin anuncios',
+                      '100% gratis y sin anuncios (sin funciones premium)',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppColors.grey,
+                            color: AppColors.black,
                           ),
                     ),
                   ],

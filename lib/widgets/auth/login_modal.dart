@@ -132,7 +132,7 @@ class _LoginModalState extends State<LoginModal> {
                       textInputAction: TextInputAction.next,
                       validator: (value) {
                         if (value == null || value.isEmpty) {
-                          return 'Por favor ingresa tu usuario o email';
+                          return 'Ingresa tu nombre o email correctamente, pendejo.';
                         }
                         return null;
                       },
@@ -164,7 +164,7 @@ class _LoginModalState extends State<LoginModal> {
                       onFieldSubmitted: (_) => _handleLogin(),
                       validator: (value) {
                         if (value == null || value.isEmpty) {
-                          return 'Por favor ingresa tu contraseña';
+                          return 'Por favor ingresa tu contraseña, esto tiene validación';
                         }
                         return null;
                       },
